@@ -1,0 +1,863 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+provider = "prisma-client-js"
+}
+
+datasource db {
+provider = "postgresql"
+url      = env("DATABASE_URL")
+}
+
+// TABLES PRINCIPALES
+
+// ENUMS
+
+enum TypeUtilisateur {
+admin
+superadmin
+agent
+client
+entreprise
+provider
+superprovider
+magasin
+}
+enum ValidationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  APPROVED
+  FAILURE
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER_IN
+  TRANSFER_OUT
+  PAYMENT
+  REFUND
+  FEE
+  FUND_PROVIDER_DEPOSIT
+  FUND_PROVIDER_WITHDRAWAL  
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum Currency {
+  XAF
+  USD
+  EUR
+}
+
+enum AuditStatus {
+  SUCCESS
+  FAILURE
+  PENDING
+  
+}
+
+
+model Role {
+id          String         @id @default(uuid())
+name        String         @unique
+isProtected Boolean        @default(false) @map("is_protected")
+description String?
+users       UserRole[]
+permissions RolePermission[]
+}
+
+model User {
+id                 String               @id @default(uuid())
+email              String               @unique
+phoneNumber        String               @unique @map("phone_number")
+countryCode        String @default("+237")               @map("country_code")
+matricule          String               @unique
+isVerified         Boolean              @default(false) @map("is_verified")
+isKycVerified      Boolean  @default(false) @map("is_kyc_verified")
+createdAt          DateTime             @default(now()) @map("created_at")
+lastLoginAt        DateTime?            @map("last_login_at")
+typeUtilisateur    TypeUtilisateur      @map("user_type")
+
+// Relation plusieurs-à-plusieurs avec la table de jointure UtilisateurRole
+roles              UserRole[]
+
+client             Client?
+company            Company?
+agent              Agent?
+admin              Admin?
+superadmin         Superadmin?
+provider           Provider?
+superprovider      Superprovider?
+magasin            Magasin?
+credentials        Credential?
+wallet             Wallet?
+notifications      Notification[]
+virtualCards       VirtualCard[]
+savings            Saving[]
+payrollEntries     PayrollEntry[]
+refundRequests     RefundRequest[]
+dailyLimits        DailyLimit[]
+subscriptions      Subscription[]
+semiSubscriptions  SemiSubscription[]
+audits             AuditLog[]
+userFeedback       UserFeedback[]
+transactions       Transaction[]
+fraudAlerts        FraudAlert[]
+
+// Relations d'auto-jointure pour les administrateurs et super-fournisseurs
+agents             Agent[]              @relation("AdminAgents")
+providers          Provider[]           @relation("SuperproviderProviders")
+refunds            RefundRequest[]      @relation("AdminRefunds")
+
+// Relations KYC
+kycClient          KycClient?
+kycCompany         KycCompany?
+kycMagasin         KycMagasin?
+kycProvider        KycProvider?
+kycSuperprovider   KycSuperprovider?
+
+// Relations supplémentaires
+bills              Bill[]
+caisse             Caisse?
+
+
+RefreshToken RefreshToken[]
+}
+
+model RefreshToken {
+  id          String   @id @default(cuid())
+  token       String   // hash du refresh token
+  user        User     @relation(fields: [userId], references: [id])
+  userId      String
+  expiresAt   DateTime
+  isRevoked   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  version     Int      @default(1) // pour la rotation, on incrémente à chaque nouveau token
+}
+
+
+
+// Nouvelle table de jointure pour la relation plusieurs-à-plusieurs entre User et Role
+model UserRole {
+userId String
+roleId String
+
+user User @relation(fields: [userId], references: [id])
+role Role @relation(fields: [roleId], references: [id])
+
+@@id([userId, roleId])
+@@map("utilisateur_role")
+}
+
+model Permission {
+id    String @id @default(uuid())
+ressource String
+action   String
+roles RolePermission[]
+
+@@unique([ressource, action], name: "ressource_action_unique")
+}
+
+model RolePermission {
+roleId       String
+permissionId String
+
+role       Role       @relation(fields: [roleId], references: [id])
+permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+  @@index([permissionId])
+}
+
+model Credential {
+  id                     String    @id @default(uuid())
+  userId                 String    @unique @map("user_id")
+  passwordHash           String    @map("password_hash")
+  pinHash                String?   @map("pin_hash")
+  lastPasswordChangeAt   DateTime  @map("last_password_change_at")
+  lastPinChangeAt        DateTime? @map("last_pin_change_at")
+  passwordFailedAttempts Int       @default(0) @map("password_failed_attempts")
+  pinFailedAttempts      Int       @default(0) @map("pin_failed_attempts")
+  isPasswordLocked       Boolean   @default(false) @map("is_password_locked")
+  isPinLocked            Boolean   @default(false) @map("is_pin_locked")
+  lockedUntil            DateTime? @map("locked_until")
+
+  resetPasswordToken     String?   @map("reset_password_token")
+  resetPasswordExpiresAt DateTime? @map("reset_password_expires_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("credentials")
+}
+
+
+model Department {
+id          String   @id @default(uuid())
+name        String   @unique
+description String
+isActive    Boolean  @default(true) @map("is_active")
+createdAt   DateTime @default(now()) @map("created_at")
+updatedAt   DateTime @updatedAt @map("updated_at")
+
+admins Admin[]
+
+@@map("departements")
+}
+
+// TABLES DE DÉTAILS
+
+model Client {
+userId       String  @id @unique @map("user_id")
+firstName    String  @map("first_name")
+lastName     String  @map("last_name")
+referralCode String @unique @map("codeParrainage")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("clients")
+}
+
+model Company {
+userId             String         @id @unique @map("user_id")
+companyName        String         @map("company_name")
+registrationNumber String         @unique @map("registration_number")
+
+user           User         @relation(fields: [userId], references: [id])
+payrollBatches PayrollBatch[]
+
+@@map("companies")
+}
+
+model Agent {
+userId    String @id @unique @map("user_id")
+firstName String @map("first_name")
+lastName  String @map("last_name")
+adminId   String @map("admin_id")
+
+user  User @relation(fields: [userId], references: [id])
+admin User @relation("AdminAgents", fields: [adminId], references: [id])
+
+@@map("agents")
+}
+
+model Magasin {
+userId   String  @id @unique @map("user_id")
+name     String  @map("name")
+caisse   Caisse?
+location String
+user     User    @relation(fields: [userId], references: [id])
+
+@@map("magasins")
+}
+
+model Admin {
+userId       String     @id @unique @map("user_id")
+firstName    String     @map("first_name")
+lastName     String     @map("last_name")
+departmentId String     @map("department_id")
+
+user       User       @relation(fields: [userId], references: [id])
+department Department @relation(fields: [departmentId], references: [id])
+
+@@map("admins")
+}
+
+model Superadmin {
+userId      String @id @unique @map("user_id")
+firstName   String @map("first_name")
+lastName    String @map("last_name")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("superadmins")
+}
+
+  model Provider {
+  userId          String @id @unique @map("user_id")
+  firstName       String @map("first_name")
+  lastName        String @map("last_name")
+  superProviderId String @map("super_provider_id")
+  cashDeposit     String   @map("cash_deposit") // chiffré
+  cashWithdrawal  String   @map("cash_withdrawal") // chiffré
+  zoneId          String   @map("zone_id") // sous-zone attribuée par Superprovider
+
+  user          User @relation(fields: [userId], references: [id])
+  superProvider User @relation("SuperproviderProviders", fields: [superProviderId], references: [id])
+  zone Zone @relation(fields: [zoneId], references: [id])
+  locations ProviderLocation[]
+
+  @@map("providers")
+  }
+
+  model Superprovider {
+  userId      String @id @unique @map("user_id")
+  firstName   String @map("first_name")
+  lastName    String @map("last_name")
+  fundsAmount String @map("funds_amount")
+  zoneId      String @map("zone_id") // relation avec Zone
+
+  user User @relation(fields: [userId], references: [id])
+  zone Zone @relation(fields: [zoneId], references: [id])
+  
+
+  @@map("superproviders")
+  }
+
+  //Localisation du Provider
+  model ProviderLocation {
+  id         String  @id @default(uuid())
+  providerId String
+  latitude   Float
+  longitude  Float
+  provider   Provider @relation(fields: [providerId], references: [userId])
+}
+
+
+  //Tables pour les Zones Providers et SP
+
+  model Zone {
+  id       String @id @default(uuid())
+  name     String @unique
+  isActive Boolean @default(true) @map("is_active")
+  parentId String? // pour gérer la hiérarchie (super-zone)
+  parent   Zone? @relation("ZoneHierarchy", fields: [parentId], references: [id])
+  children Zone[] @relation("ZoneHierarchy")
+
+  superproviders Superprovider[]
+  providers      Provider[]
+}
+
+
+/*
+Chaque refresh token correspond à une session.
+
+Permet d’invalider un token spécifique (ou tous les tokens d’un utilisateur).
+
+Nécessaire pour rotation sécurisée : à chaque refresh, on crée une nouvelle session et on révoque l’ancienne.
+*/
+
+// TABLES KYC
+
+model KycClient {
+userId           String   @id @unique @map("user_id")
+idCardFront      String   @map("id_card_front")
+idCardBack       String   @map("id_card_back")
+userPhoto        String   @map("photo_user")
+selfieWithIdCard String   @map("selfie_with_id_card")
+validationStatus  ValidationStatus  @default(PENDING) @map("validation_status")
+submittedAt      DateTime @default(now()) @map("submitted_at")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("kyc_client")
+}
+
+model KycCompany {
+userId               String   @id @unique @map("user_id")
+registrationDocument String   @map("document_immatriculation")
+articlesOfAssociation String  @map("document_statuts")
+validationStatus  ValidationStatus  @default(PENDING) @map("validation_status")
+submittedAt          DateTime @default(now()) @map("submitted_at")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("kyc_entreprise")
+}
+
+model KycMagasin {
+userId           String   @id @unique @map("user_id")
+businessLicense  String   @map("business_license")
+locationPlan     String   @map("location_plan")
+validationStatus String   @map("validation_status")
+submittedAt      DateTime @default(now()) @map("submitted_at")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("kyc_magasin")
+}
+
+model KycProvider {
+userId           String   @id @unique @map("user_id")
+idCardFront      String   @map("id_card_front")
+idCardBack       String   @map("id_card_back")
+signedAgreement  String   @map("signed_agreement")
+validationStatus  ValidationStatus  @default(PENDING) @map("validation_status")
+submittedAt      DateTime @default(now()) @map("submitted_at")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("kyc_provider")
+}
+
+model KycSuperprovider {
+userId               String   @id @unique @map("user_id")
+companyDocuments     String   @map("company_documents")
+bankAccountStatement String   @map("bank_account_statement")
+validationStatus  ValidationStatus  @default(PENDING) @map("validation_status")
+submittedAt          DateTime @default(now()) @map("submitted_at")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("kyc_superprovider")
+}
+
+// TABLES FINANCIÈRES
+
+model Wallet {
+id                  String         @id @default(uuid())
+userId              String         @unique @map("user_id")
+balance             String         @map("balance_encrypted")
+currency            Currency
+status              String
+createdAt           DateTime       @default(now()) @map("created_at")
+updatedAt           DateTime       @updatedAt @map("updated_at")
+
+user                User           @relation(fields: [userId], references: [id])
+sourceTransactions  Transaction[]  @relation("SourceWallet")
+destinationTransactions Transaction[] @relation("DestinationWallet")
+journalEntries      JournalEntry[]
+
+@@map("wallets")
+}
+
+model Saving {
+id                   String       @id @default(uuid())
+userId               String       @map("user_id")
+goalName             String       @map("goal_name")
+targetAmount         String       @map("target_amount")
+currentAmount        String       @default("0") @map("current_amount")
+endDate              DateTime     @map("end_date")
+isCompleted          Boolean      @default(false) @map("is_completed")
+createdAt            DateTime     @default(now()) @map("created_at")
+lastContributionAt   DateTime     @default(now())  @map("last_contribution_at")
+
+user        User         @relation(fields: [userId], references: [id])
+savingRules SavingRule[]
+@@unique([userId, goalName, endDate], name: "unique_user_goal_per_date")
+
+@@map("savings")
+}
+
+model SavingRule {
+id            String    @id @default(uuid())
+savingId      String    @map("saving_id")
+frequency     String
+amount        String
+status        String
+startDate     DateTime  @map("start_date")
+endDate       DateTime? @map("end_date")
+createdAt     DateTime  @default(now()) @map("created_at")
+lastAppliedAt DateTime  @map("last_applied_at")
+
+saving Saving @relation(fields: [savingId], references: [id])
+
+@@map("saving_rules")
+}
+
+model PayrollBatch {
+id          String         @id @default(uuid())
+companyId   String         @map("company_id")
+totalAmount String         @map("total_amount")
+status      String
+createdAt   DateTime       @default(now()) @map("created_at")
+updatedAt   DateTime       @updatedAt @map("updated_at")
+
+company Company        @relation(fields: [companyId], references: [userId])
+entries PayrollEntry[]
+
+@@map("payroll_batch")
+}
+
+model PayrollEntry {
+id         String   @id @default(uuid())
+batchId    String   @map("batch_id")
+employeeId String   @map("employee_id")
+amount     String
+status     String
+createdAt  DateTime @default(now()) @map("created_at")
+updatedAt  DateTime @updatedAt @map("updated_at")
+
+batch    PayrollBatch @relation(fields: [batchId], references: [id])
+employee User         @relation(fields: [employeeId], references: [id])
+
+@@map("payroll_entries")
+}
+
+model RefundRequest {
+id                String    @id @default(uuid())
+userId            String    @map("user_id")
+transactionId     String    @unique @map("transaction_id")
+reason            String
+status            String
+amount            String
+createdAt         DateTime  @default(now()) @map("created_at")
+reviewedByAdminAt DateTime? @map("reviewed_by_admin_at")
+reviewedByAdminId String?   @map("reviewed_by_admin_id")
+
+user            User        @relation(fields: [userId], references: [id])
+transaction     Transaction @relation(fields: [transactionId], references: [id])
+reviewedByAdmin User?       @relation("AdminRefunds", fields: [reviewedByAdminId], references: [id])
+
+@@map("refund_requests")
+}
+
+model Fee {
+id          String   @id @default(uuid())
+operationType     String  @map("operation_type") 
+amountFixe      Float  @map("amount_fixe")
+percentage  Float  @map("percentage")
+minAmount    Float? @map("min_amount")
+maxAmount    Float?  @map("max_amount")
+status      String
+isActive    Boolean  @default(true) @map("is_active")
+createdAt   DateTime @default(now()) @map("created_at")
+updatedAt   DateTime @updatedAt @map("updated_at")
+
+@@map("fees")
+}
+
+model ProviderService {
+id          String   @id @default(uuid())
+name        String
+serviceType String   @map("service_type")
+apiEndpoint String   @map("api_endpoint")
+status      String
+createdAt   DateTime @default(now()) @map("created_at")
+updatedAt   DateTime @updatedAt @map("updated_at")
+bills       Bill[]
+
+@@map("FournisseurServices")
+}
+
+model Bill {
+id              String          @id @default(uuid())
+userId          String          @map("user_id")
+providerServiceId String        @map("provider_service_id")
+billReference   String          @map("bill_reference")
+amount          String
+issueDate       DateTime        @map("issue_date")
+dueDate         DateTime        @map("due_date")
+status          String
+createdAt       DateTime        @default(now()) @map("created_at")
+updatedAt       DateTime        @updatedAt @map("updated_at")
+
+user          User          @relation(fields: [userId], references: [id])
+providerService ProviderService @relation(fields: [providerServiceId], references: [id])
+payments      Payment[]
+
+@@map("Bills")
+}
+
+model Payment {
+id            String      @id @default(uuid())
+billId        String      @unique @map("bill_id")
+transactionId String      @unique @map("transaction_id")
+paymentDate   DateTime    @map("payment_date")
+status        String
+createdAt     DateTime    @default(now()) @map("created_at")
+
+bill        Bill        @relation(fields: [billId], references: [id])
+transaction Transaction @relation(fields: [transactionId], references: [id])
+
+@@map("Payments")
+}
+
+model PaymentSource {
+id          String @id @default(uuid())
+name        String
+sourceType  String @map("source_type")
+description String
+isActive    Boolean @default(true) @map("is_active")
+
+transactions Transaction[]
+
+@@map("payment_sources")
+}
+
+model Transaction {
+  id                  String         @id @default(uuid())
+  userId              String         @map("user_id")
+  type                TransactionType
+  amountMinor         BigInt         @default(0)  // pour agrégats / plafonds
+  amountEncrypted     String         @map("amount_encrypted") // pour audit/chiffrement
+  feeMinor            BigInt         @default(0)
+  feeEncrypted        String?        @map("fee_encrypted")
+  netMinor            BigInt         @default(0)
+  netEncrypted        String?        @map("net_encrypted")
+  sourceWalletId      String?
+  destinationWalletId String?
+  paymentSourceId     String?
+  status              TransactionStatus
+  reference           String         @unique
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  user                User           @relation(fields: [userId], references: [id])
+  sourceWallet        Wallet?        @relation("SourceWallet", fields: [sourceWalletId], references: [id])
+  destinationWallet   Wallet?        @relation("DestinationWallet", fields: [destinationWalletId], references: [id])
+  paymentSource       PaymentSource? @relation(fields: [paymentSourceId], references: [id])
+  refundRequest       RefundRequest?
+  payment             Payment?
+  journalEntries      JournalEntry[]
+  metadatas           Json?
+
+  @@map("transactions")
+}
+
+
+model Account {
+  id          String   @id @default(uuid())
+  code        String    @unique
+  name        String   // ex: "Central Wallet", "Frais", "Super Provider"
+  type        String   // ex: "ASSET", "REVENUE", "LIABILITY"
+  description String?
+  balance     BigInt   @default(0) // pour garder un solde interne
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  journalEntries JournalEntry[]
+
+  @@map("accounts")
+}
+
+
+model JournalEntry {
+  id            String     @id @default(uuid())
+  walletId      String?     @map("wallet_id")
+  transactionId String     @map("transaction_id") // plusieurs entrées par transaction
+  accountId     String     @map("account_id")
+  description   String
+  debit         BigInt?
+  credit        BigInt?
+  createdAt     DateTime   @default(now()) @map("created_at")
+
+  transaction   Transaction @relation(fields: [transactionId], references: [id])
+  wallet Wallet? @relation(fields: [walletId], references: [id])
+
+  account       Account     @relation(fields: [accountId], references: [id])
+
+  @@map("journal_comptable")
+}
+
+
+
+
+
+model Caisse {
+id            String   @id @default(uuid())
+magasinId     String   @unique @map("magasin_id")
+name          String
+balance       String
+status        String
+createdAt     DateTime @default(now()) @map("created_at")
+lastUpdatedAt DateTime @updatedAt @map("last_updated_at")
+qrCodeUrl     String?  @map("qr_code_url")
+isActive      Boolean  @default(true) @map("is_active")
+
+// La relation est avec le modèle Magasin, pas User
+magasin Magasin @relation(fields: [magasinId], references: [userId])
+
+// Correction pour la relation de la caisse avec l'utilisateur via le magasin
+user User? @relation(fields: [userId], references: [id])
+userId String? @unique
+
+@@map("caisses")
+}
+
+model VirtualCard {
+id             String   @id @default(uuid())
+userId         String   @map("user_id")
+externalId     String   @map("external_id")
+cardToken      String   @map("card_token")
+balance        String
+currency       String
+status         String
+expirationDate DateTime @map("expiration_date")
+createdAt      DateTime @default(now()) @map("created_at")
+updatedAt      DateTime @updatedAt @map("updated_at")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("virtual_cards")
+}
+
+model SubscriptionPlan {
+id              String       @id @default(uuid())
+name            String
+price           Float
+durationMonths  Int          @map("duration_months")
+dailyCeiling    Decimal      @map("daily_ceiling")
+description     String
+isActive        Boolean      @default(true) @map("is_active")
+createdAt       DateTime     @default(now()) @map("created_at")
+updatedAt       DateTime     @updatedAt @map("updated_at")
+
+subscriptions Subscription[]
+
+@@map("subscription_plans")
+}
+
+model Subscription {
+id        String   @id @default(uuid())
+userId    String   @map("user_id")
+planId    String   @map("plan_id")
+startDate DateTime @map("start_date")
+endDate   DateTime @map("end_date")
+status    String
+createdAt DateTime @default(now()) @map("created_at")
+updatedAt DateTime @updatedAt @map("updated_at")
+
+user User @relation(fields: [userId], references: [id])
+plan SubscriptionPlan @relation(fields: [planId], references: [id])
+semiSubscriptions SemiSubscription[]
+
+@@map("subscriptions")
+}
+
+model SemiSubscriptionPlan {
+id            String           @id @default(uuid())
+name          String
+price         Float
+dailyCeiling    Decimal      @map("daily_ceiling")
+durationHours Int              @map("duration_hours")
+isActive      Boolean          @default(true) @map("is_active")
+createdAt     DateTime         @default(now()) @map("created_at")
+updatedAt     DateTime         @updatedAt @map("updated_at")
+
+semiSubscriptions SemiSubscription[]
+
+@@map("semi_subscription_plans")
+}
+
+model SemiSubscription {
+id        String   @id @default(uuid())
+userId    String   @map("user_id")
+planId    String   @map("plan_id")
+subscriptionId String @map("subscription_id") 
+startDate DateTime @map("start_date")
+endDate   DateTime @map("end_date")
+status    String
+createdAt DateTime @default(now()) @map("created_at")
+
+user User @relation(fields: [userId], references: [id])
+plan SemiSubscriptionPlan @relation(fields: [planId], references: [id])
+subscription Subscription @relation(fields: [subscriptionId], references: [id])
+
+@@map("semi_subscriptions")
+}
+
+model DailyLimit {
+id             String   @id @default(uuid())
+userId         String   @map("user_id")
+date           DateTime @db.Date
+totalUsedToday String   @map("total_used_today")
+lastUpdateAt   DateTime @updatedAt @map("last_update_at")
+
+user User @relation(fields: [userId], references: [id])
+
+@@map("daily_limits")
+}
+
+model Promotion {
+  id          String    @id @default(uuid())
+  name        String
+  category    String
+  targetType  PromotionTargetType
+  targetId    String?   @map("target_id") // référence soit SubscriptionPlan soit SemiSubscriptionPlan
+  newValue    Float    @map("new_value")
+  startDate   DateTime  @map("start_date")
+  endDate     DateTime  @map("end_date")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("promotions")
+}
+
+enum PromotionTargetType {
+  SUBSCRIPTION
+  SEMI_SUBSCRIPTION
+}
+
+model UserFeedback {
+id        String   @id @default(uuid())
+userId    String?  @map("user_id")
+subject   String
+message   String
+status    String
+createdAt DateTime @default(now()) @map("created_at")
+updatedAt DateTime @updatedAt @map("updated_at")
+
+user User? @relation(fields: [userId], references: [id])
+
+@@map("user_feedback")
+}
+
+model FraudRule {
+id          String @id @default(uuid())
+ruleName    String @map("rule_name")
+threshold   Int
+action      String
+isActive    Boolean @default(true) @map("is_active")
+
+fraudAlerts FraudAlert[]
+
+@@map("fraud_rules")
+}
+
+model FraudAlert {
+id        String   @id @default(uuid())
+ruleId    String   @map("rule_id")
+userId    String   @map("user_id")
+details   String
+status    String
+createdAt DateTime @default(now()) @map("created_at")
+
+rule FraudRule @relation(fields: [ruleId], references: [id])
+user User      @relation(fields: [userId], references: [id])
+
+@@map("fraud_alerts")
+}
+
+model AuditLog {
+  id           String       @id @default(uuid())
+  userId       String       @map("user_id")
+  action       String       
+  resourceType String       @map("resource_type") // champ libre pour décrire la ressource
+  status       AuditStatus
+  oldState     Json?        @map("old_state") // état avant l’action
+  newState     Json?        @map("new_state") // état après l’action
+  ipAddress    String?      @map("ip_address")
+  comment      String?
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+model Notification {
+id          String   @id @default(uuid())
+userId      String?  @map("user_id")
+title       String
+message     String
+type        String
+isRead      Boolean  @default(false) @map("is_read")
+isBroadcast Boolean  @default(false) @map("is_broadcast")
+sentAt      DateTime @default(now()) @map("sent_at")
+
+user User? @relation(fields: [userId], references: [id])
+
+@@map("notifications")
+}

@@ -1,0 +1,17 @@
+export const ACCOUNT_CODES = {
+  CENTRAL: 'CENTRAL_WALLET_ACCOUNT',
+  USER_WALLET: 'USER_WALLET_ACCOUNT',
+  SUPER_PROVIDER: 'SUPER_PROVIDER_ACCOUNT',
+  PROVIDER: 'PROVIDER_ACCOUNT',
+  CASH_OUT: 'CASH_OUT_ACCOUNT',
+  FEES: 'FEE_ACCOUNT',
+} as const;
+
+export const ACCOUNT_TYPES = {
+  ASSET: 'ASSET',
+  LIABILITY: 'LIABILITY',
+  REVENUE: 'REVENUE',
+} as const;
+
+export type AccountCode = (typeof ACCOUNT_CODES)[keyof typeof ACCOUNT_CODES];
+export type AccountType = (typeof ACCOUNT_TYPES)[keyof typeof ACCOUNT_TYPES];
